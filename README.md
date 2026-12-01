@@ -56,4 +56,4 @@ mvn spring-boot:run "-Dspring-boot.run.arguments=--server.port=8082"
 
 ## Лабораторная №8
 
-Как запустить проект в Docker и настроить Jenkins, описано в [LAB8.md](LAB8.md).
+Как запустить проект в Docker и настроить Jenkins, описано в [LAB8.md](LAB8.md)
