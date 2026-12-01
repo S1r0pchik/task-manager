@@ -1,18 +1,20 @@
 # Лабораторная №8 — Docker и Jenkins
 
-Цель: развернуть Task Manager в Docker и настроить CI/CD в Jenkins.
+В этой лабораторной запускаем Task Manager в Docker и настраиваем Jenkins. После нового коммита Jenkins сам запускает тесты, собирает образ и обновляет приложение.
 
-## Что нужно
+## Что понадобится
 
-- Docker Desktop с Linux containers (запущенный Docker Engine, Docker Compose v2).
+- Docker Desktop в режиме Linux-контейнеров с Docker Compose v2.
 - Git.
-- Интернет для загрузки образов, Maven-зависимостей и плагинов Jenkins при первом запуске.
+- Интернет при первом запуске, чтобы скачать образы, зависимости Maven и плагины Jenkins.
 
-Java, Maven и PostgreSQL на Windows для этого варианта не нужны: всё запускается в контейнерах. База в Docker отдельная от базы PostgreSQL на Windows. Остановите предыдущий запуск приложения (`Ctrl+C` в его терминале), чтобы освободить порт 8081. Jenkins использует порт 8090.
+Java, Maven и PostgreSQL отдельно устанавливать не нужно. Они запускаются в контейнерах. У приложения в Docker своя база данных. Если Task Manager уже запущен через Maven, остановите его через Ctrl+C, чтобы освободить порт 8081. Jenkins будет работать на порту 8090.
 
-Все команды ниже выполняются в PowerShell из каталога `task-manager` (рядом с `pom.xml`).
+Все команды выполняем в PowerShell из папки `task-manager`, где лежит `pom.xml`.
 
-## 1. Проверка Docker
+## 1. Проверяем Docker и Git
+
+Запускаем Docker Desktop, ждём, пока он загрузится, и выполняем:
 
 ```powershell
 docker version
@@ -20,11 +22,11 @@ docker compose version
 git --version
 ```
 
-Если Docker не установлен: https://docs.docker.com/desktop/setup/install/windows-install/ . После установки запустить Docker Desktop и дождаться доступности Docker Engine.
+Если Docker Desktop ещё не установлен, см. [инструкцию для Windows](https://docs.docker.com/desktop/setup/install/windows-install/).
 
-## 2. Создание локального Git-репозитория
+## 2. Готовим Git-репозиторий
 
-Новый архив не содержит `.git`. В нём создаём репозиторий, чтобы Jenkins мог отслеживать коммиты. GitHub не требуется.
+Jenkins будет брать код из локального репозитория. GitHub для этого не нужен. Если в папке проекта ещё нет репозитория, создаём его и делаем первый коммит:
 
 ```powershell
 git init -b main
@@ -32,7 +34,7 @@ git add .
 git commit -m "Initial Task Manager with CI/CD"
 ```
 
-Если Git требует имя и адрес, задать их для этого репозитория и повторить commit:
+Если Git попросит имя и почту, указываем их для этого репозитория и повторяем команду:
 
 ```powershell
 git config user.name "Student"
@@ -40,21 +42,23 @@ git config user.email "student@example.com"
 git commit -m "Initial Task Manager with CI/CD"
 ```
 
-## 3. Запуск Jenkins
+Если репозиторий уже есть, для шагов ниже нужна локальная ветка `main` с коммитом, в котором есть `Jenkinsfile`.
+
+## 3. Запускаем Jenkins
 
 ```powershell
 docker compose -f compose.jenkins.yaml up -d --build
 ```
 
-Открыть http://localhost:8090. Для разблокировки Jenkins получить начальный пароль:
+Открываем [Jenkins](http://localhost:8090). При первом запуске он попросит пароль. Получаем его такой командой:
 
 ```powershell
 docker compose -f compose.jenkins.yaml exec jenkins cat /var/jenkins_home/secrets/initialAdminPassword
 ```
 
-Далее пройти мастер настройки: установить рекомендованные плагины (Pipeline, Git и Stage View уже включены в образ), создать локального администратора, подтвердить адрес Jenkins `http://localhost:8090/`.
+В мастере настройки выбираем рекомендованные плагины, создаём пользователя с правами администратора и подтверждаем адрес `http://localhost:8090/`. Pipeline, Git и Stage View уже есть в образе.
 
-Проверить, что Jenkins имеет доступ к Docker и Git:
+Проверяем, что Jenkins видит Docker и последний коммит:
 
 ```powershell
 docker compose -f compose.jenkins.yaml exec jenkins docker version
@@ -62,30 +66,34 @@ docker compose -f compose.jenkins.yaml exec jenkins docker compose version
 docker compose -f compose.jenkins.yaml exec jenkins git -C /project log -1 --oneline
 ```
 
-## 4. Создание Pipeline
+## 4. Настраиваем Pipeline
 
-1. Jenkins → New Item → имя `Task Manager` → Pipeline → OK.
-2. В разделе Pipeline: Definition = `Pipeline script from SCM`.
-3. SCM = Git, Repository URL = `file:///project`, Credentials = None.
-4. Branch Specifier = `*/main`, Script Path = `Jenkinsfile`.
-5. Снять галочку Lightweight checkout (для демонстрации используется обычный Git checkout).
-6. Save → Build Now.
+1. В Jenkins нажимаем **New Item**, вводим имя `Task Manager`, выбираем **Pipeline** и нажимаем **OK**.
+2. В разделе **Pipeline** выбираем **Pipeline script from SCM** в поле **Definition**.
+3. В поле **SCM** выбираем **Git**, в **Repository URL** вводим `file:///project`, в **Credentials** оставляем **None**.
+4. В **Branch Specifier** указываем `*/main`, а в **Script Path** — `Jenkinsfile`.
+5. Снимаем галочку **Lightweight checkout**, чтобы Jenkins использовал обычный Git checkout.
+6. Нажимаем **Save**, затем **Build Now**.
 
-Первый запуск выполняется вручную, чтобы зарегистрировать триггер `pollSCM`. Далее Jenkins проверяет локальную ветку main каждую минуту и запускает сборку при новом коммите. Сохранение файла без коммита не запускает сборку.
+Первый запуск делаем вручную, чтобы включилась проверка коммитов (`pollSCM`). После этого Jenkins раз в минуту проверяет ветку `main`. Чтобы запустилась новая сборка, изменения надо закоммитить.
 
-Стадии: Checkout (Git), Test (JUnit/Maven), Build (Docker-образ), Deploy (Docker Compose), Smoke test (HTTP-запросы к веб-странице и API с обращением к PostgreSQL).
+У сборки пять этапов:
 
-После успешного pipeline открыть http://localhost:8081. Контейнеры приложения и PostgreSQL созданы самим Jenkins.
+1. **Checkout** — Jenkins забирает код из Git.
+2. **Test** — запускает тесты JUnit через Maven.
+3. **Build** — собирает Docker-образ приложения.
+4. **Deploy** — запускает или обновляет контейнеры через Docker Compose.
+5. **Smoke test** — проверяет, что открывается главная страница и API может получить список задач из базы.
+
+После успешной сборки открываем [Task Manager](http://localhost:8081). Проверяем, что контейнеры приложения и базы запущены:
 
 ```powershell
 docker compose ps
 ```
 
-## 5. Демонстрация автоматического обновления
+## 5. Проверяем автоматическое обновление
 
-Сначала создать через интерфейс произвольную задачу, например «Проверить CI/CD», со сроком 02/12/2026.
-
-Изменить видимый текст главной страницы:
+Сначала создаём в приложении задачу «Проверить CI/CD» со сроком `02/12/2026`. Потом меняем заголовок на главной странице и делаем коммит в `main`:
 
 ```powershell
 $p = 'resources/static/index.html'
@@ -94,37 +102,39 @@ git add resources/static/index.html
 git commit -m "Update page title"
 ```
 
-Не нажимать Build Now во второй раз: дождаться появления нового запуска через SCM polling. Открыть его Stage View и Console Output. После успешного деплоя обновить страницу http://localhost:8081 (при необходимости Ctrl+F5): заголовок поменялся, ранее созданная задача сохранилась. Это показывает автоматическую доставку изменений и постоянство данных.
+Ждём, пока Jenkins сам запустит сборку. Открываем **Stage View** и **Console Output**, чтобы посмотреть, как она прошла. После успешной сборки обновляем страницу приложения. Если нужно, нажимаем Ctrl+F5. Должен появиться новый заголовок, а созданная задача должна остаться в списке.
 
-## 6. Что записать на видео
+## 6. Что показать на видео
 
-- Показать `Dockerfile`, `compose.yaml`, `Jenkinsfile`.
-- Показать job в Jenkins и первый запуск: Checkout → Test → Build → Deploy → Smoke test. В Console Output найти результаты Maven Tests и SUCCESS.
-- Показать запущенные контейнеры (`docker compose ps`) и приложение в браузере.
-- Создать задачу и изменить заголовок страницы, сделать Git commit.
-- Показать автоматически запущенную следующую сборку, её успешный результат, новый заголовок и сохранённую задачу.
+- Файлы `Dockerfile`, `compose.yaml` и `Jenkinsfile`.
+- Задание в Jenkins, пять этапов первой сборки, результаты тестов Maven и итог `SUCCESS` в **Console Output**.
+- Запущенные контейнеры (`docker compose ps`) и приложение в браузере.
+- Создание задачи, изменение заголовка и коммит.
+- Автоматический запуск второй сборки, новый заголовок и задачу, которая осталась после обновления.
 
-Можно отдельно запустить проверку отказа CI: временно изменить тест на падающий, закоммитить, показать, что Deploy пропущен, затем вернуть тест отдельным коммитом. Это не обязательно.
+Дополнительно можно временно сделать один тест падающим и закоммитить это изменение. Тогда в Jenkins будет видно, что этап **Deploy** пропущен. После проверки возвращаем тест отдельным коммитом.
 
-## Запуск приложения без Jenkins
+## Как запустить приложение без Jenkins
 
 ```powershell
 docker compose up -d --build --wait
 ```
 
-Открыть http://localhost:8081. Этот режим также не требует установленного PostgreSQL на хосте. Не запускать одновременно ручное обновление и сборку Jenkins.
+Открываем [Task Manager](http://localhost:8081). PostgreSQL тоже запустится в Docker. Ручной запуск и обновление через Jenkins делаем по очереди.
 
-## Остановка
+## Как остановить контейнеры
 
 ```powershell
 docker compose down
 docker compose -f compose.jenkins.yaml down
 ```
 
-Данные PostgreSQL и настройки Jenkins остаются в именованных томах. Не добавлять `-v`, если не нужно их удалять.
+Задачи и настройки Jenkins остаются в томах Docker. Флаг `-v` при остановке удаляет эти тома.
 
 ## Ограничения
 
-Стенд локальный, для учебного задания. Jenkins запускается от root с доступом к Docker socket и разрешённым checkout локального репозитория, что даёт ему широкие права на Docker Engine. Не публиковать Jenkins в интернет и не запускать непроверенные Pipeline. Пароль базы `postgres` используется только в закрытой сети локального Docker Compose, порт PostgreSQL на хосте не опубликован. Автоматического отката при ошибке после Deploy нет. Для production нужны отдельный агент, секреты, registry и безопасная схема доступа.
+Это учебная настройка для своего компьютера. Jenkins работает от `root`, читает локальный репозиторий и может управлять Docker. Поэтому не открываем доступ к Jenkins из интернета и не запускаем чужие Pipeline без проверки. Тестовый пароль базы — `postgres`. Подключиться к базе по её порту можно внутри сети Docker Compose.
 
-Конфигурация проверена статически; полноценный запуск Docker/Jenkins необходимо выполнить на компьютере с Docker Desktop.
+Если проверка после **Deploy** упадёт, Jenkins сам предыдущую версию не вернёт. Для рабочего сервера понадобятся отдельный агент Jenkins, хранение паролей в секрете, реестр Docker-образов и ограничение доступа.
+
+Файлы конфигурации проверили. Полный запуск Docker и Jenkins ещё нужно пройти на компьютере с Docker Desktop.
