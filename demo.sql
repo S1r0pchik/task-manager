@@ -1,4 +1,3 @@
--- Необязательные примеры задач из прототипа (выполнить один раз).
 INSERT INTO tasks (title, description, due_date, status_id, category_id)
 VALUES
     ('Сдать лабораторную №2', 'Прототип интерфейса', '2026-11-21', 1, 1),

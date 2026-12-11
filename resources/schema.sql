@@ -43,9 +43,3 @@ CREATE INDEX IF NOT EXISTS idx_tasks_status_id ON tasks (status_id);
 CREATE INDEX IF NOT EXISTS idx_tasks_category_id ON tasks (category_id);
 
 CREATE INDEX IF NOT EXISTS idx_tasks_due_date ON tasks (due_date ASC NULLS LAST);
-
--- Для главного экрана будет что-то такое:
--- SELECT t.id, t.title, t.description, t.due_date, s.name AS status, c.name AS category from tasks t
--- JOIN statuses s ON s.id = t.status_id
--- LEFT JOIN categories c ON c.id = t.category_id
--- ORDER BY t.due_date ASC NULLS LAST, t.id ASC;
